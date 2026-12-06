@@ -101,14 +101,13 @@ export async function activate(context: vscode.ExtensionContext) {
     registerDebugger(context);
   }
 
+  const logProvider = new WorkflowStepLogProvider();
   if (vscode.env.uiKind === vscode.UIKind.Desktop && !vscode.env.remoteName) {
-    registerLiveLogViewer(context);
+    registerLiveLogViewer(context, logProvider);
   }
 
   // Log providers
-  context.subscriptions.push(
-    vscode.workspace.registerTextDocumentContentProvider(LogScheme, new WorkflowStepLogProvider())
-  );
+  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(LogScheme, logProvider));
 
   context.subscriptions.push(
     vscode.languages.registerFoldingRangeProvider({scheme: LogScheme}, new WorkflowStepLogFoldingProvider())

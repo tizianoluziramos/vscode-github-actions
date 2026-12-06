@@ -9,7 +9,8 @@ module.exports = (env, argv) => {
     entry: "./src/extension.ts", // the entry point of this extension, 📖 -> https://webpack.js.org/configuration/entry-context/
     devtool: "source-map",
     externals: {
-      vscode: "commonjs vscode"
+      vscode: "commonjs vscode",
+      "playwright-core": "commonjs playwright-core"
     },
     node: {
       __dirname: false // We need to support dirname to be able to load the language server
@@ -28,7 +29,8 @@ module.exports = (env, argv) => {
         "universal-user-agent$": path.resolve(__dirname, "node_modules/universal-user-agent/index.js")
       },
       fallback: {
-        https: false,
+        child_process: false,
+        fs: false,
         buffer: require.resolve("buffer/"),
         path: require.resolve("path-browserify"),
         crypto: require.resolve("crypto-browserify"),

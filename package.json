@@ -196,9 +196,14 @@
         }
       },
       {
-        "command": "github-actions.liveLogs.setWebSession",
+        "command": "github-actions.liveLogs.signIn",
         "category": "GitHub Actions",
-        "title": "Set Live Logs Web Session"
+        "title": "Sign In for Live Logs"
+      },
+      {
+        "command": "github-actions.liveLogs.signOut",
+        "category": "GitHub Actions",
+        "title": "Sign Out of Live Logs"
       },
       {
         "command": "github-actions.workflow.logs.live",
@@ -495,7 +500,11 @@
       ],
       "commandPalette": [
         {
-          "command": "github-actions.liveLogs.setWebSession",
+          "command": "github-actions.liveLogs.signOut",
+          "when": "!isWeb && !remoteName"
+        },
+        {
+          "command": "github-actions.liveLogs.signIn",
           "when": "!isWeb && !remoteName"
         },
         {
@@ -642,6 +651,7 @@
     "elliptic": "6.6.1",
     "libsodium-wrappers": "^0.7.10",
     "path-browserify": "^1.0.1",
+    "playwright-core": "1.52.0",
     "ssh-config": "^3.0.0",
     "stream-browserify": "^3.0.0",
     "timers-browserify": "^2.0.12",

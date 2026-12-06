@@ -67,8 +67,8 @@ This project is licensed under the terms of the MIT open source license. Please 
 
 ### Follow a running job in VS Code Desktop
 
-In a local VS Code Desktop window, use **Follow live logs** next to a running GitHub.com job or step. VS Code reads new lines directly from GitHub about every 2.5 seconds. It keeps up to 5,000 received lines per step and loads the complete log when the job finishes.
+Run **GitHub Actions: Sign In for Live Logs** once and complete the GitHub sign-in in the Chromium window. The extension installs Chromium when needed and saves the scoped web session in VS Code SecretStorage. GitHub requires a separate web session for the live stream. The VS Code GitHub account continues to serve the Actions API.
 
-The extension discovers the live log route automatically. GitHub can hide that route from sessions with API access alone. If live logs are unavailable, the viewer retries and will show the full job log when GitHub makes it available.
+Use **Follow live logs** next to a running job or step. A headless Chromium tab receives GitHub's live output and the extension displays it in a native editor. The browser closes with the editor or when the job ends, when the extension loads the final log. To remove the saved web session, run **GitHub Actions: Sign Out of Live Logs**.
 
-For automatic route lookup with a GitHub.com web session, run **GitHub Actions: Set Live Logs Web Session** and enter the value of the `user_session` cookie in the masked input. VS Code stores it in SecretStorage and sends it only to GitHub.com over HTTPS. Submit an empty value in the same command to remove it. GitHub's web log endpoints are undocumented and may change.
+The streaming mechanism is adapted from [stare](https://github.com/javascripter/stare), distributed under the [MIT license](STARE-LICENSE.txt). [octotail](https://github.com/getbettr/octotail) was consulted for its authenticated WebSocket design.

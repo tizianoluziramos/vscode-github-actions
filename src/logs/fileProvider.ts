@@ -1,7 +1,7 @@
 import {OctokitResponse} from "@octokit/types";
 import * as vscode from "vscode";
 import {getGitHubContextForRepo} from "../git/repository";
-import {cacheLogInfo} from "./logInfo";
+import {cacheLogInfo, deleteLogInfo} from "./logInfo";
 import {parseLog} from "./model";
 import {parseUri} from "./scheme";
 
@@ -9,7 +9,26 @@ export class WorkflowStepLogProvider implements vscode.TextDocumentContentProvid
   onDidChangeEmitter = new vscode.EventEmitter<vscode.Uri>();
   onDidChange = this.onDidChangeEmitter.event;
 
+  private readonly live = new Map<string, string>();
+
+  setLiveContent(uri: vscode.Uri, raw: string) {
+    const info = parseLog(raw);
+    const text = info.updatedLogLines.join("\n");
+    const key = uri.toString();
+    if (this.live.get(key) === text) return;
+    this.live.set(key, text);
+    cacheLogInfo(uri, info);
+    this.onDidChangeEmitter.fire(uri);
+  }
+
+  removeLiveContent(uri: vscode.Uri) {
+    this.live.delete(uri.toString());
+    deleteLogInfo(uri);
+  }
+
   async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+    const live = this.live.get(uri.toString());
+    if (live !== undefined) return live;
     const {owner, repo, jobId} = parseUri(uri);
 
     const githubRepoContext = await getGitHubContextForRepo(owner, repo);

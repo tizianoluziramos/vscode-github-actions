@@ -1,105 +1,153 @@
-import {get} from "https";
+import type {Browser, Page} from "playwright-core";
 
-const github = "https://github.com";
-const maxResponseBytes = 4 * 1024 * 1024;
-const lineIdCollator = new Intl.Collator("en", {numeric: true});
-export const webSessionKey = "github-actions.liveLogs.webSession";
-
-export interface LiveJob {
-  owner: string;
-  repo: string;
-  runId: number;
-  jobId: number;
-}
-
-export interface LiveLogSection {
+// SharedWorker and backscroll interception adapted from stare. See STARE-LICENSE.txt.
+export interface LiveLine {
   id: string;
-  name: string;
-  lines: {id: string; line: string}[];
+  line: string;
 }
 
-function runPath(job: LiveJob): string {
-  return `/${encodeURIComponent(job.owner)}/${encodeURIComponent(job.repo)}/actions/runs/${job.runId}`;
+interface AliveMessage {
+  channel?: string;
+  data?: {data?: {lines?: {lineID: string; line: string}[]}};
 }
 
-export function parseStepsPath(value: string, job: LiveJob): string | undefined {
-  try {
-    const url = new URL(value, github);
-    const prefix = `${runPath(job)}/jobs/`;
-    if (
-      url.origin === github &&
-      url.pathname.toLowerCase().startsWith(prefix.toLowerCase()) &&
-      /^\d+\/steps$/.test(url.pathname.slice(prefix.length))
-    ) {
-      return url.pathname;
-    }
-  } catch {
-    return undefined;
-  }
-}
-
-function requestGitHub(path: string, accept: string, signal: AbortSignal, session?: string): Promise<string> {
-  const url = new URL(path, github);
-  if (url.origin !== github || !url.pathname.startsWith("/")) {
-    return Promise.reject(new Error("Invalid GitHub log URL."));
-  }
-
-  return new Promise((resolve, reject) => {
-    const headers: Record<string, string> = {Accept: accept, "User-Agent": "VS Code GitHub Actions"};
-    if (accept === "application/json") headers["X-Requested-With"] = "XMLHttpRequest";
-    if (session) headers.Cookie = `user_session=${session}`;
-    const request = get(url, {headers}, response => {
-      if (response.statusCode !== 200) {
-        response.resume();
-        reject(new Error(`GitHub returned HTTP ${response.statusCode ?? "error"}.`));
-        return;
-      }
-      const chunks: Buffer[] = [];
-      let size = 0;
-      response.on("data", (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > maxResponseBytes) {
-          response.destroy(new Error("GitHub returned an oversized log response."));
-        } else {
-          chunks.push(chunk);
-        }
-      });
-      response.on("error", reject);
-      response.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    });
-    const abort = () => request.destroy(new Error("GitHub live log request cancelled."));
-    request.on("error", reject);
-    request.once("close", () => signal.removeEventListener("abort", abort));
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, {once: true});
-    request.setTimeout(8000, () => request.destroy(new Error("GitHub live log request timed out.")));
-  });
-}
-
-export function stepsPathFromPage(html: string, job: LiveJob): string | undefined {
-  const match = /<check-steps\b[^>]*\bdata-job-steps-url\s*=\s*["']([^"']+)["']/i.exec(html);
-  return match ? parseStepsPath(match[1], job) : undefined;
-}
-
-export async function discoverStepsPath(job: LiveJob, signal: AbortSignal, session?: string) {
-  const html = await requestGitHub(`${runPath(job)}/job/${job.jobId}`, "text/html", signal, session);
-  return stepsPathFromPage(html, job);
-}
-
-export async function readLiveLogSections(path: string, signal: AbortSignal, session?: string) {
-  const read = (url: string) => requestGitHub(url, "application/json", signal, session);
-  const steps = JSON.parse(await read(path)) as {id: string; name: string; status: string}[];
-  const active = steps.filter(step => step.status === "in_progress" && /^[a-f0-9-]{36}$/i.test(step.id));
-  return Promise.all(
-    active.map(async ({id, name}): Promise<LiveLogSection> => {
-      const {lines} = JSON.parse(await read(`${path}/${id}/backscroll`)) as Pick<LiveLogSection, "lines">;
-      return {id, name, lines};
-    })
+export function parseWorkerLines(message: unknown): LiveLine[] {
+  const payload = message as AliveMessage | null;
+  if (typeof payload?.channel !== "string" || !payload.channel.startsWith("actions_results:")) return [];
+  const lines = payload.data?.data?.lines;
+  if (!Array.isArray(lines)) return [];
+  return lines.flatMap(entry =>
+    typeof entry?.lineID === "string" && typeof entry.line === "string" ? [{id: entry.lineID, line: entry.line}] : []
   );
 }
 
-export function mergeLines(previous: LiveLogSection["lines"], incoming: LiveLogSection["lines"]) {
-  const lines = new Map(previous.map(line => [line.id, line]));
-  for (const line of incoming) lines.set(line.id, line);
-  return [...lines.values()].sort((a, b) => lineIdCollator.compare(a.id, b.id)).slice(-5000);
+const lineOrder = new Intl.Collator("en", {numeric: true});
+export function mergeLines(previous: LiveLine[], incoming: LiveLine[]): LiveLine[] {
+  const byId = new Map(previous.map(entry => [entry.id, entry]));
+  for (const entry of incoming) byId.set(entry.id, entry);
+  return [...byId.values()].sort((a, b) => lineOrder.compare(a.id, b.id)).slice(-5000);
+}
+
+const relay = "__githubActionsVscodeLiveLogs";
+
+export async function openLiveLogPage(
+  browser: Browser,
+  page: Page,
+  url: URL,
+  receive: (lines: LiveLine[]) => void
+): Promise<void> {
+  const stepsPrefix = url.pathname.replace(/\/job\/\d+$/, "/jobs/");
+  let lastStreamLine = 0;
+  await page.exposeBinding(relay, ({frame}, message: unknown) => {
+    if (frame !== page.mainFrame() || new URL(page.url()).origin !== url.origin) return;
+    const lines = parseWorkerLines(message);
+    if (lines.length) {
+      lastStreamLine = Date.now();
+      receive(lines);
+    }
+  });
+  await page.addInitScript(binding => {
+    const NativeWorker = globalThis.SharedWorker;
+    if (!NativeWorker) return;
+    const globals = globalThis as typeof globalThis & Record<string, (message: unknown) => Promise<void>>;
+    globalThis.SharedWorker = class extends NativeWorker {
+      constructor(url: string | URL, options?: string | WorkerOptions) {
+        super(url, options);
+        this.port.addEventListener("message", ({data}: MessageEvent<AliveMessage>) => {
+          if (typeof data?.channel === "string" && data.channel.startsWith("actions_results:")) {
+            void globals[binding](data).catch(() => undefined);
+          }
+        });
+        this.port.start();
+      }
+    };
+  }, relay);
+  page.on("response", response => {
+    const source = new URL(response.url());
+    if (
+      response.ok() &&
+      source.origin === url.origin &&
+      source.pathname.startsWith(stepsPrefix) &&
+      /\/steps\/[\w-]+\/backscroll$/.test(source.pathname)
+    ) {
+      void response
+        .json()
+        .then((data: {lines?: LiveLine[]}) => {
+          if (Array.isArray(data.lines)) {
+            receive(data.lines.filter(entry => typeof entry?.id === "string" && typeof entry.line === "string"));
+          }
+        })
+        .catch(() => undefined);
+    }
+  });
+  let historyPath: string | undefined;
+  try {
+    const response = await page.goto(url.href, {waitUntil: "domcontentloaded", timeout: 25000});
+    if (!browser.isConnected()) return;
+    if (response?.status() === 404 || new URL(page.url()).pathname.startsWith("/login")) {
+      throw new Error("GitHub did not open this job. Check your live logs sign-in and repository access.");
+    }
+    if (!(await page.locator("check-steps[data-logged-in]").count())) {
+      const signedIn = await page
+        .locator('meta[name="user-login"]')
+        .getAttribute("content", {timeout: 5000})
+        .catch(() => null);
+      if (!signedIn) throw new Error("GitHub web sign-in has expired. Run GitHub Actions: Sign In for Live Logs.");
+    }
+  } catch (error) {
+    if (!browser.isConnected()) return;
+    if (!(error instanceof Error) || !error.message.includes("ERR_CERT_AUTHORITY_INVALID")) throw error;
+
+    // Playwright's request client uses Node's trusted CA store, which can include a different proxy CA.
+    const response = await page.request.get(url.href, {maxRedirects: 0, timeout: 12000});
+    if (!response.ok()) throw error;
+    historyPath = /<check-steps\b[^>]*\bdata-job-steps-url\s*=\s*["']([^"']+)["']/i.exec(await response.text())?.[1];
+    if (!historyPath) throw error;
+  }
+
+  const readHistory = async () => {
+    try {
+      // Use the same authenticated history requests as the page if the worker goes quiet.
+      const steps =
+        historyPath ??
+        (await page.locator("check-steps[data-job-steps-url]").getAttribute("data-job-steps-url", {timeout: 2000}));
+      const jobSteps = new URL(steps ?? "", url);
+      if (
+        jobSteps.origin !== url.origin ||
+        !jobSteps.pathname.startsWith(stepsPrefix) ||
+        !/^\d+\/steps$/.test(jobSteps.pathname.slice(stepsPrefix.length))
+      )
+        return;
+      const requestOptions = {
+        timeout: 8000,
+        maxRedirects: 0,
+        headers: {Accept: "application/json", "X-Requested-With": "XMLHttpRequest"}
+      };
+      const response = await page.request.get(jobSteps.href, requestOptions);
+      const status = response.ok() ? ((await response.json()) as {id: string; status: string}[]) : [];
+      const active = status.filter(step => step.status === "in_progress" && /^[\w-]{1,64}$/.test(step.id));
+      for (const step of active) {
+        const history = await page.request.get(`${jobSteps.href}/${step.id}/backscroll`, requestOptions);
+        if (history.ok()) {
+          const data = (await history.json()) as {lines?: LiveLine[]};
+          if (Array.isArray(data.lines)) {
+            receive(data.lines.filter(entry => typeof entry?.id === "string" && typeof entry.line === "string"));
+          }
+        }
+      }
+    } catch {
+      // Playwright cancels outstanding requests when the browser closes.
+    }
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pollHistory = async () => {
+    if (page.isClosed()) return;
+    if (Date.now() - lastStreamLine >= 4000) await readHistory();
+    if (!page.isClosed()) timer = setTimeout(() => void pollHistory(), 4000);
+  };
+  page.once("close", () => {
+    if (timer) clearTimeout(timer);
+  });
+  void pollHistory();
 }
