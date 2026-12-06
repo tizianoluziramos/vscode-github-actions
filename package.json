@@ -196,6 +196,12 @@
         }
       },
       {
+        "command": "github-actions.workflow.logs.live",
+        "category": "GitHub Actions",
+        "title": "Follow live logs",
+        "icon": "$(output)"
+      },
+      {
         "command": "github-actions.step.logs",
         "category": "GitHub Actions",
         "title": "View step logs",
@@ -419,6 +425,11 @@
           "when": "viewItem =~ /job/ && viewItem =~ /completed/"
         },
         {
+          "command": "github-actions.workflow.logs.live",
+          "group": "inline",
+          "when": "!isWeb && !remoteName && viewItem =~ /^(job|step) in-progress$/"
+        },
+        {
           "command": "github-actions.step.logs",
           "group": "inline",
           "when": "viewItem =~ /step/ && viewItem =~ /completed/"
@@ -496,6 +507,10 @@
         },
         {
           "command": "github-actions.workflow.logs",
+          "when": "false"
+        },
+        {
+          "command": "github-actions.workflow.logs.live",
           "when": "false"
         },
         {

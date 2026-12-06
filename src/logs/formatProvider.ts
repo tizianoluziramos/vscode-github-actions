@@ -8,9 +8,15 @@ const timestampDecorationType = vscode.window.createTextEditorDecorationType({
   color: "#99999959"
 });
 
+const previousDecorationTypes = new WeakMap<vscode.TextEditor, vscode.TextEditorDecorationType[]>();
+
 export function updateDecorations(activeEditor: vscode.TextEditor, logInfo: LogInfo) {
   if (!activeEditor) {
     return;
+  }
+
+  for (const type of previousDecorationTypes.get(activeEditor) ?? []) {
+    type.dispose();
   }
 
   // Decorate timestamps
@@ -32,53 +38,58 @@ export function updateDecorations(activeEditor: vscode.TextEditor, logInfo: LogI
     [key: string]: {type: vscode.TextEditorDecorationType; ranges: vscode.Range[]};
   } = {};
 
-  for (let lineNo = 0; lineNo < logInfo.updatedLogLines.length; lineNo++) {
-    // .filter() preserves the order of the array
-    const lineStyles = logInfo.styleFormats.filter(style => style.line == lineNo);
-    let pos = 0;
-    for (let styleNo = 0; styleNo < lineStyles.length; styleNo++) {
-      const styleInfo = lineStyles[styleNo];
-      const endPos = pos + styleInfo.content.length;
-      const range = new vscode.Range(lineNo, pos, lineNo, endPos);
-      pos = endPos;
+  let previousLine = -1;
+  let pos = 0;
+  for (const styleInfo of logInfo.styleFormats) {
+    const lineNo = styleInfo.line;
+    if (lineNo !== previousLine) {
+      previousLine = lineNo;
+      pos = 0;
+    }
+    const endPos = pos + styleInfo.content.length;
+    const range = new vscode.Range(lineNo, pos, lineNo, endPos);
+    pos = endPos;
 
-      if (styleInfo.style) {
-        const key = Parser.styleKey(styleInfo.style);
-        let fgHex = "";
-        let bgHex = "";
+    if (styleInfo.style) {
+      const key = Parser.styleKey(styleInfo.style);
+      let fgHex = "";
+      let bgHex = "";
 
-        // Convert to hex colors if RGB-formatted, or use lookup for predefined colors
-        if (styleInfo.style.isFgRGB) {
-          const rgbValues = styleInfo.style.fg.split(",");
-          fgHex = rgbToHex(rgbValues);
-        } else {
-          fgHex = VSCodeDefaultColors[styleInfo.style.fg] ?? "";
-        }
-        if (styleInfo.style.isBgRGB) {
-          const rgbValues = styleInfo.style.bg.split(",");
-          bgHex = rgbToHex(rgbValues);
-        } else {
-          bgHex = VSCodeDefaultColors[styleInfo.style.bg] ?? "";
-        }
+      // Convert to hex colors if RGB-formatted, or use lookup for predefined colors
+      if (styleInfo.style.isFgRGB) {
+        const rgbValues = styleInfo.style.fg.split(",");
+        fgHex = rgbToHex(rgbValues);
+      } else {
+        fgHex = VSCodeDefaultColors[styleInfo.style.fg] ?? "";
+      }
+      if (styleInfo.style.isBgRGB) {
+        const rgbValues = styleInfo.style.bg.split(",");
+        bgHex = rgbToHex(rgbValues);
+      } else {
+        bgHex = VSCodeDefaultColors[styleInfo.style.bg] ?? "";
+      }
 
-        if (!decoratorTypes[key]) {
-          decoratorTypes[key] = {
-            type: vscode.window.createTextEditorDecorationType({
-              color: fgHex,
-              backgroundColor: bgHex,
-              fontWeight: styleInfo.style.bold ? "bold" : "normal",
-              fontStyle: styleInfo.style.italic ? "italic" : "normal",
-              textDecoration: styleInfo.style.underline ? "underline" : ""
-            }),
-            ranges: [range]
-          };
-        } else {
-          decoratorTypes[key].ranges.push(range);
-        }
+      if (!decoratorTypes[key]) {
+        decoratorTypes[key] = {
+          type: vscode.window.createTextEditorDecorationType({
+            color: fgHex,
+            backgroundColor: bgHex,
+            fontWeight: styleInfo.style.bold ? "bold" : "normal",
+            fontStyle: styleInfo.style.italic ? "italic" : "normal",
+            textDecoration: styleInfo.style.underline ? "underline" : ""
+          }),
+          ranges: [range]
+        };
+      } else {
+        decoratorTypes[key].ranges.push(range);
       }
     }
   }
 
+  previousDecorationTypes.set(
+    activeEditor,
+    Object.values(decoratorTypes).map(decorator => decorator.type)
+  );
   for (const decoratorType of Object.values(decoratorTypes)) {
     activeEditor.setDecorations(decoratorType.type, decoratorType.ranges);
   }

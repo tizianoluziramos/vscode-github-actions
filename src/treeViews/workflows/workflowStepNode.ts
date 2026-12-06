@@ -15,6 +15,8 @@ export class WorkflowStepNode extends vscode.TreeItem {
     this.contextValue = "step";
     if (this.step.status === "completed") {
       this.contextValue += " completed";
+    } else if (this.step.status === "in_progress") {
+      this.contextValue += " in-progress";
     }
 
     this.iconPath = getIconForWorkflowStep(this.step);

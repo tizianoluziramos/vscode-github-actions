@@ -22,6 +22,7 @@ import {registerUpdateVariable} from "./commands/variables/updateVariable";
 import {initConfiguration, isDebuggerEnabled} from "./configuration/configuration";
 import {getGitHubContext} from "./git/repository";
 import {init as initLogger, log, revealLog} from "./log";
+import {registerLiveLogViewer} from "./logs/liveLogViewer";
 import {LogScheme} from "./logs/constants";
 import {WorkflowStepLogProvider} from "./logs/fileProvider";
 import {WorkflowStepLogFoldingProvider} from "./logs/foldingProvider";
@@ -98,6 +99,10 @@ export async function activate(context: vscode.ExtensionContext) {
   // Debugger — only available in Desktop VS Code (requires Node.js for WebSocket)
   if (debuggerEnabled) {
     registerDebugger(context);
+  }
+
+  if (vscode.env.uiKind === vscode.UIKind.Desktop && !vscode.env.remoteName) {
+    registerLiveLogViewer(context);
   }
 
   // Log providers

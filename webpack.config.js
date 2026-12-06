@@ -28,6 +28,7 @@ module.exports = (env, argv) => {
         "universal-user-agent$": path.resolve(__dirname, "node_modules/universal-user-agent/index.js")
       },
       fallback: {
+        http: false,
         buffer: require.resolve("buffer/"),
         path: require.resolve("path-browserify"),
         crypto: require.resolve("crypto-browserify"),

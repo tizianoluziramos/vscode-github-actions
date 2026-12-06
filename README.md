@@ -64,3 +64,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). A description of the architecture of the
 ## License
 
 This project is licensed under the terms of the MIT open source license. Please refer to [MIT](LICENSE) for the full terms.
+
+### Follow a running job in VS Code Desktop
+
+The experimental live log viewer works with GitHub.com and a local VS Code Desktop window. Load the `browser-companion` directory as an unpacked extension in Chrome or Chromium, sign in to GitHub there, and set that browser as your default. Use **Follow live logs** next to a running job or step in the Actions explorer. Keep the GitHub job tab open while following the log in VS Code.
+
+The companion checks GitHub's web backscroll endpoint about every 2.5 seconds and displays the latest 1,000 lines per active step. It uses the signed-in browser session and passes the log text to VS Code over a temporary loopback connection. The viewer downloads the complete job log using the standard REST API when the job finishes. GitHub's web backscroll endpoint is undocumented and may change.

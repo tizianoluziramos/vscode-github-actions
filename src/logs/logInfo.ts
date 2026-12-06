@@ -10,3 +10,7 @@ export function cacheLogInfo(uri: vscode.Uri, logInfo: LogInfo) {
 export function getLogInfo(uri: vscode.Uri): LogInfo | undefined {
   return cache.get(uri.toString());
 }
+
+export function deleteLogInfo(uri: vscode.Uri) {
+  cache.delete(uri.toString());
+}
