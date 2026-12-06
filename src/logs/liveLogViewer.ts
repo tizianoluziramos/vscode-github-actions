@@ -7,7 +7,6 @@ import {
   mergeLines,
   parseStepsPath,
   readLiveLogSections,
-  stepsPathFromHar,
   webSessionKey
 } from "./liveLogSource";
 import {cacheLogInfo, getLogInfo, deleteLogInfo} from "./logInfo";
@@ -147,41 +146,12 @@ export function registerLiveLogViewer(context: vscode.ExtensionContext) {
         }
       };
 
-      const resolvePath = async (webSession?: string) => {
-        const saved = context.workspaceState.get<string>(routeKey);
-        if (saved) return parseStepsPath(saved, liveJob);
-        const discovered = await discoverStepsPath(liveJob, signal, webSession).catch(() => undefined);
-        if (discovered || signal.aborted) return discovered;
-        const importHar = "Import HAR";
-        const enterPath = "Enter internal job ID or steps URL";
-        const choice = await vscode.window.showQuickPick([importHar, enterPath], {
-          title: "Link this job to GitHub's live logs",
-          placeHolder: "GitHub did not expose this job's live log route"
-        });
-        if (choice === importHar) {
-          const files = await vscode.window.showOpenDialog({
-            canSelectMany: false,
-            filters: {"HTTP Archive": ["har"]},
-            openLabel: "Find live log route"
-          });
-          if (!files?.length) return;
-          const contents = await vscode.workspace.fs.readFile(files[0]);
-          const path = stepsPathFromHar(Buffer.from(contents).toString("utf8"), liveJob);
-          if (!path) throw new Error("The HAR does not contain the live log route for this job.");
-          return path;
-        }
-        if (choice === enterPath) {
-          const value = await vscode.window.showInputBox({
-            title: "GitHub Actions live log route",
-            prompt: "Enter the internal job ID or the /jobs/…/steps URL from the job's network capture.",
-            validateInput: input =>
-              parseStepsPath(input, liveJob) ? undefined : "Enter the internal ID or a steps URL for this run."
-          });
-          if (value) return parseStepsPath(value, liveJob);
-        }
-      };
+      const savedPath = context.workspaceState.get<string>(routeKey);
+      let path = savedPath && parseStepsPath(savedPath, liveJob);
+      let lastWebSession: string | undefined;
+      let resolvedWithSession = false;
 
-      const poll = async (path: string, webSession?: string) => {
+      const poll = async () => {
         if (signal.aborted) return;
         let delay = 2500;
         try {
@@ -190,46 +160,55 @@ export function registerLiveLogViewer(context: vscode.ExtensionContext) {
             await finish();
             return;
           }
-          const updates = await readLiveLogSections(path, signal, webSession);
-          status = updates.length ? "Live · GitHub Actions" : "Live · Waiting for the next step";
-          for (const section of updates) {
-            sections.set(section.id, {
-              ...section,
-              lines: mergeLines(sections.get(section.id)?.lines ?? [], section.lines)
-            });
+          const webSession = await context.secrets.get(webSessionKey);
+          if (resolvedWithSession && webSession !== lastWebSession) {
+            path = undefined;
+            resolvedWithSession = false;
+          }
+
+          if (!path && data.status === "in_progress") {
+            path = await discoverStepsPath(liveJob, signal, webSession);
+            lastWebSession = webSession;
+            resolvedWithSession = !!path && !!webSession;
+            if (path && !signal.aborted) await context.workspaceState.update(routeKey, path);
+          }
+
+          if (path) {
+            const updates = await readLiveLogSections(path, signal, webSession);
+            status = updates.length ? "Live · GitHub Actions" : "Live · Waiting for the next step";
+            for (const section of updates) {
+              sections.set(section.id, {
+                ...section,
+                lines: mergeLines(sections.get(section.id)?.lines ?? [], section.lines)
+              });
+            }
+          } else {
+            status =
+              data.status === "in_progress"
+                ? "GitHub has not exposed live logs to the current session. Waiting for logs or job completion…"
+                : "Waiting for the job to start…";
+            delay = 15000;
           }
         } catch (error) {
           status =
             error instanceof SyntaxError
-              ? "GitHub did not return log JSON. Check the web session."
+              ? "GitHub did not return live log data. Retrying…"
               : error instanceof Error
               ? error.message
               : "Could not read GitHub live logs.";
+          path = undefined;
           delay = 8000;
         }
         renderLive();
-        if (!signal.aborted) timer = setTimeout(() => void poll(path, webSession), delay);
+        if (!signal.aborted) timer = setTimeout(() => void poll(), delay);
       };
 
       try {
         await open();
-        const webSession = await context.secrets.get(webSessionKey);
-        const path = await resolvePath(webSession);
-        if (signal.aborted) return;
-        if (!path) {
-          render("Live logs were not linked. Close the tab and run Follow live logs again to retry.");
-          return;
-        }
-        await context.workspaceState.update(routeKey, path);
-        void poll(path, webSession);
-      } catch (error) {
-        render(
-          error instanceof SyntaxError
-            ? "The selected file is not a valid HAR."
-            : error instanceof Error
-            ? error.message
-            : "Could not start the GitHub Actions live log viewer."
-        );
+        void poll();
+      } catch {
+        session.stop();
+        void vscode.window.showErrorMessage("Could not open the GitHub Actions live log viewer.");
       }
     })
   );

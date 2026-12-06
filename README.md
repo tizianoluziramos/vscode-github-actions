@@ -69,6 +69,6 @@ This project is licensed under the terms of the MIT open source license. Please 
 
 In a local VS Code Desktop window, use **Follow live logs** next to a running GitHub.com job or step. VS Code reads new lines directly from GitHub about every 2.5 seconds. It keeps up to 5,000 received lines per step and loads the complete log when the job finishes.
 
-If GitHub does not expose the job's live log route, choose **Import HAR** and select a network capture of that job's page, or enter its internal job ID or `/jobs/…/steps` URL. The extension stores only the route extracted from the capture. The public job ID in the job page URL differs from the internal ID used by the steps endpoint.
+The extension discovers the live log route automatically. GitHub can hide that route from sessions with API access alone. If live logs are unavailable, the viewer retries and will show the full job log when GitHub makes it available.
 
 For automatic route lookup with a GitHub.com web session, run **GitHub Actions: Set Live Logs Web Session** and enter the value of the `user_session` cookie in the masked input. VS Code stores it in SecretStorage and sends it only to GitHub.com over HTTPS. Submit an empty value in the same command to remove it. GitHub's web log endpoints are undocumented and may change.

@@ -2,7 +2,7 @@ import {get} from "https";
 
 const github = "https://github.com";
 const maxResponseBytes = 4 * 1024 * 1024;
-const compareLineIds = new Intl.Collator("en", {numeric: true}).compare;
+const lineIdCollator = new Intl.Collator("en", {numeric: true});
 export const webSessionKey = "github-actions.liveLogs.webSession";
 
 export interface LiveJob {
@@ -24,8 +24,7 @@ function runPath(job: LiveJob): string {
 
 export function parseStepsPath(value: string, job: LiveJob): string | undefined {
   try {
-    const raw = value.trim();
-    const url = new URL(/^\d+$/.test(raw) ? `${runPath(job)}/jobs/${raw}/steps` : raw, github);
+    const url = new URL(value, github);
     const prefix = `${runPath(job)}/jobs/`;
     if (
       url.origin === github &&
@@ -82,21 +81,6 @@ export function stepsPathFromPage(html: string, job: LiveJob): string | undefine
   return match ? parseStepsPath(match[1], job) : undefined;
 }
 
-export function stepsPathFromHar(contents: string, job: LiveJob): string | undefined {
-  const har = JSON.parse(contents) as {
-    log?: {entries?: {request?: {url?: string}; response?: {content?: {text?: string; encoding?: string}}}[]};
-  };
-  const jobUrl = `${github}${runPath(job)}/job/${job.jobId}`.toLowerCase();
-  for (const entry of har.log?.entries ?? []) {
-    if (entry.request?.url?.split(/[?#]/)[0].toLowerCase() !== jobUrl) continue;
-    const content = entry.response?.content;
-    if (!content?.text) continue;
-    const html = content.encoding === "base64" ? Buffer.from(content.text, "base64").toString("utf8") : content.text;
-    const path = stepsPathFromPage(html, job);
-    if (path) return path;
-  }
-}
-
 export async function discoverStepsPath(job: LiveJob, signal: AbortSignal, session?: string) {
   const html = await requestGitHub(`${runPath(job)}/job/${job.jobId}`, "text/html", signal, session);
   return stepsPathFromPage(html, job);
@@ -117,5 +101,5 @@ export async function readLiveLogSections(path: string, signal: AbortSignal, ses
 export function mergeLines(previous: LiveLogSection["lines"], incoming: LiveLogSection["lines"]) {
   const lines = new Map(previous.map(line => [line.id, line]));
   for (const line of incoming) lines.set(line.id, line);
-  return [...lines.values()].sort((a, b) => compareLineIds(a.id, b.id)).slice(-5000);
+  return [...lines.values()].sort((a, b) => lineIdCollator.compare(a.id, b.id)).slice(-5000);
 }

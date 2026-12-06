@@ -1,26 +1,14 @@
-import {mergeLines, parseStepsPath, stepsPathFromHar, stepsPathFromPage} from "./liveLogSource";
+import {mergeLines, parseStepsPath, stepsPathFromPage} from "./liveLogSource";
 
 const job = {owner: "owner", repo: "repo", runId: 10, jobId: 30};
 const path = "/owner/repo/actions/runs/10/jobs/20/steps";
 const html = `<check-steps data-job-status="in_progress" data-job-steps-url="${path}">`;
-const har = (jobId: number) =>
-  JSON.stringify({
-    log: {
-      entries: [
-        {
-          request: {url: `https://github.com/owner/repo/actions/runs/10/job/${jobId}`},
-          response: {content: {encoding: "base64", text: Buffer.from(html).toString("base64")}}
-        }
-      ]
-    }
-  });
-
-test("finds the internal steps URL only for the selected job", () => {
-  expect(stepsPathFromHar(har(job.jobId), job)).toBe(path);
-  expect(stepsPathFromHar(har(31), job)).toBeUndefined();
+test("discovers the steps route from the job page and rejects unrelated routes", () => {
+  expect(stepsPathFromPage(html, job)).toBe(path);
   expect(stepsPathFromPage(html, {...job, runId: 11})).toBeUndefined();
+  expect(stepsPathFromPage('<check-steps data-job-status="in_progress">', job)).toBeUndefined();
   expect(parseStepsPath(`https://other.example${path}`, job)).toBeUndefined();
-  expect(parseStepsPath("20", job)).toBe(path);
+  expect(parseStepsPath("20", job)).toBeUndefined();
 });
 
 test("keeps identical text with distinct line IDs and orders overlapping snapshots", () => {
