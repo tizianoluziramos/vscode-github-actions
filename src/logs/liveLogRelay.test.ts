@@ -22,7 +22,7 @@ test("relays growing snapshots while the same step is active", async () => {
         search: "",
         hash: `#vscode-live-logs=${relay.port}:${relay.token}`
       },
-      history: {replaceState: jest.fn()},
+      history: {replaceState: () => undefined},
       document: {
         querySelector: () => ({getAttribute: () => (count < 3 ? "in_progress" : "completed")}),
         querySelectorAll: () => [{getAttribute: () => `${stepsPath}/${stepId}/backscroll`}]
