@@ -196,6 +196,11 @@
         }
       },
       {
+        "command": "github-actions.liveLogs.setWebSession",
+        "category": "GitHub Actions",
+        "title": "Set Live Logs Web Session"
+      },
+      {
         "command": "github-actions.workflow.logs.live",
         "category": "GitHub Actions",
         "title": "Follow live logs",
@@ -489,6 +494,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "github-actions.liveLogs.setWebSession",
+          "when": "!isWeb && !remoteName"
+        },
         {
           "command": "github-actions.explorer.openRun",
           "when": "false"

@@ -67,6 +67,8 @@ This project is licensed under the terms of the MIT open source license. Please 
 
 ### Follow a running job in VS Code Desktop
 
-The experimental live log viewer works with GitHub.com and a local VS Code Desktop window. Load the `browser-companion` directory as an unpacked extension in Chrome or Chromium, sign in to GitHub there, and set that browser as your default. Use **Follow live logs** next to a running job or step in the Actions explorer. Keep the GitHub job tab open while following the log in VS Code.
+In a local VS Code Desktop window, use **Follow live logs** next to a running GitHub.com job or step. VS Code reads new lines directly from GitHub about every 2.5 seconds. It keeps up to 5,000 received lines per step and loads the complete log when the job finishes.
 
-The companion checks GitHub's web backscroll endpoint about every 2.5 seconds and displays the latest 1,000 lines per active step. It uses the signed-in browser session and passes the log text to VS Code over a temporary loopback connection. The viewer downloads the complete job log using the standard REST API when the job finishes. GitHub's web backscroll endpoint is undocumented and may change.
+If GitHub does not expose the job's live log route, choose **Import HAR** and select a network capture of that job's page, or enter its internal job ID or `/jobs/…/steps` URL. The extension stores only the route extracted from the capture. The public job ID in the job page URL differs from the internal ID used by the steps endpoint.
+
+For automatic route lookup with a GitHub.com web session, run **GitHub Actions: Set Live Logs Web Session** and enter the value of the `user_session` cookie in the masked input. VS Code stores it in SecretStorage and sends it only to GitHub.com over HTTPS. Submit an empty value in the same command to remove it. GitHub's web log endpoints are undocumented and may change.
